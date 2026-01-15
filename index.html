@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenCut AI Studio - Center Preview</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/js/all.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        gray: {
+                            850: '#1f2937',
+                            900: '#111827',
+                            950: '#030712',
+                        },
+                        studio: {
+                            bg: '#0f0f11',
+                            panel: '#18181b',
+                            border: '#27272a',
+                            accent: '#6366f1', 
+                            hover: '#27272a',
+                            comfyBg: '#1C1C1C', 
+                            comfyNode: '#2A2A2A',
+                            comfyInput: '#151515'
+                        }
+                    },
+                    fontSize: {
+                        'xxs': '0.65rem'
+                    },
+                    cursor: {
+                        'grab': 'grab',
+                        'grabbing': 'grabbing',
+                    },
+                    animation: {
+                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Inter', system-ui, -apple-system, sans-serif; background-color: #0f0f11; color: #e4e4e7; }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #52525b; }
+
+        /* --- MODE 1: Orchestrator Grid (Original) --- */
+        .node-grid-orch {
+            background-image: 
+                linear-gradient(to right, #27272a 1px, transparent 1px),
+                linear-gradient(to bottom, #27272a 1px, transparent 1px);
+            background-size: 40px 40px;
+        }
+
+        /* --- MODE 2: ComfyUI Grid (New) --- */
+        .node-grid-comfy {
+            background-color: #121212;
+            background-image: 
+                linear-gradient(#1f1f1f 1px, transparent 1px),
+                linear-gradient(90deg, #1f1f1f 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* SVG Connections */
+        .connection-path {
+            fill: none;
+            stroke: #52525b;
+            stroke-width: 2px;
+            stroke-dasharray: 8;
+            animation: flow 60s linear infinite;
+        }
+        .connection-path.active {
+            stroke: #6366f1;
+            stroke-dasharray: 6;
+            animation: flow 1s linear infinite;
+        }
+        
+        /* Comfy Connection Style */
+        .comfy-link {
+            fill: none;
+            stroke: #a1a1aa; /* Lighter gray for comfy */
+            stroke-width: 3px;
+        }
+
+        @keyframes flow { to { stroke-dashoffset: -100; } }
+
+        /* Standard Node Styling */
+        .node-box {
+            backdrop-filter: blur(12px);
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);
+        }
+        .node-box:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.6);
+            border-color: #6366f1;
+            z-index: 50;
+        }
+
+        /* Comfy Node Styling */
+        .comfy-node {
+            background-color: #2A2A2A;
+            border: 1px solid #3d3d3d;
+            border-radius: 4px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            font-family: monospace;
+            position: absolute;
+        }
+        .comfy-port {
+            width: 10px;
+            height: 10px;
+            background: #777;
+            border-radius: 50%;
+            border: 1px solid #000;
+            cursor: crosshair;
+        }
+        .comfy-port:hover { background: #fff; transform: scale(1.2); }
+
+        /* Timeline Elements */
+        .playhead-triangle {
+            width: 0; height: 0;
+            border-left: 6px solid transparent;
+            border-right: 6px solid transparent;
+            border-top: 8px solid #ef4444;
+        }
+        .ruler-segment:hover .ruler-tick { background-color: #d4d4d8; }
+        
+        /* Asset Preview Hover Effect */
+        .asset-preview:hover .asset-filmstrip {
+            animation: filmstrip-scrub 2s steps(10) infinite;
+            opacity: 1;
+        }
+        .asset-preview:hover .asset-thumb { opacity: 0; }
+        
+        @keyframes filmstrip-scrub {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-100%); } 
+        }
+
+        /* Tooltip */
+        [data-tooltip]:hover::after {
+            content: attr(data-tooltip);
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 4px 8px;
+            background: #18181b;
+            border: 1px solid #3f3f46;
+            color: white;
+            font-size: 10px;
+            border-radius: 4px;
+            white-space: nowrap;
+            z-index: 100;
+            margin-bottom: 4px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+
+        /* Tab Active State */
+        .tab-btn.active {
+            color: white;
+            border-bottom-color: #6366f1;
+            background-color: rgba(31, 41, 55, 0.5);
+        }
+        .tab-btn:not(.active) {
+            color: #9ca3af;
+            border-bottom-color: transparent;
+        }
+        .tab-btn:not(.active):hover {
+            color: white;
+            background-color: rgba(31, 41, 55, 0.3);
+        }
+
+        /* Upload Dashed Box */
+        .upload-dashed {
+            background-image: url("data:image/svg+xml,%3csvg width='100%25' height='100%25' xmlns='http://www.w3.org/2000/svg'%3e%3crect width='100%25' height='100%25' fill='none' rx='8' ry='8' stroke='%234B5563FF' stroke-width='2' stroke-dasharray='6%2c 14' stroke-dashoffset='0' stroke-linecap='square'/%3e%3c/svg%3e");
+            transition: all 0.3s ease;
+        }
+        .upload-dashed:hover {
+            background-image: url("data:image/svg+xml,%3csvg width='100%25' height='100%25' xmlns='http://www.w3.org/2000/svg'%3e%3crect width='100%25' height='100%25' fill='none' rx='8' ry='8' stroke='%23EA580CFF' stroke-width='2' stroke-dasharray='6%2c 14' stroke-dashoffset='0' stroke-linecap='square'/%3e%3c/svg%3e");
+            background-color: rgba(234, 88, 12, 0.05);
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-sm">
+
+    <!-- Top Navigation -->
+    <header class="h-12 bg-studio-panel border-b border-studio-border flex items-center justify-between px-4 shrink-0 z-40 select-none">
+        <div class="flex items-center space-x-6">
+            <div class="flex items-center space-x-2 text-white font-bold tracking-tight cursor-default">
+                <div class="w-6 h-6 bg-gradient-to-br from-indigo-500 to-purple-600 rounded flex items-center justify-center text-xs shadow-lg shadow-indigo-500/20">
+                    <i class="fa-solid fa-scissors"></i>
+                </div>
+                <span>OpenCut AI</span>
+                <span class="text-[10px] font-normal text-gray-400 bg-gray-800 border border-gray-700 px-1.5 rounded">Pro</span>
+            </div>
+            <nav class="hidden md:flex items-center space-x-1 text-xs text-gray-400">
+                <button class="hover:text-white px-3 py-1.5 rounded hover:bg-studio-hover transition active:scale-95">File</button>
+                <button class="hover:text-white px-3 py-1.5 rounded hover:bg-studio-hover transition active:scale-95">Edit</button>
+                <button class="hover:text-white px-3 py-1.5 rounded hover:bg-studio-hover transition active:scale-95">View</button>
+                <button class="hover:text-white px-3 py-1.5 rounded hover:bg-studio-hover transition active:scale-95">Window</button>
+            </nav>
+        </div>
+        
+        <div class="flex items-center space-x-3">
+            <div class="hidden lg:flex items-center text-xs bg-black/30 px-3 py-1.5 rounded-full border border-gray-800">
+                <div class="w-1.5 h-1.5 rounded-full bg-green-500 mr-2 animate-pulse"></div>
+                <span class="text-gray-400">System Ready</span>
+            </div>
+            <button class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-4 py-1.5 rounded transition shadow-lg shadow-indigo-900/20 flex items-center hover:scale-105 active:scale-95">
+                <i class="fa-solid fa-cloud-arrow-up mr-2"></i> Export
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 flex overflow-hidden relative">
+        
+        <!-- LEFT: AI Skills & Assets -->
+        <aside class="w-72 bg-studio-panel border-r border-studio-border flex flex-col shrink-0 z-30">
+            <!-- Tabs -->
+            <div class="flex border-b border-studio-border text-xs font-medium bg-gray-900/50">
+                <button onclick="switchTab('skills')" id="tab-skills" class="tab-btn active flex-1 py-3 border-b-2 transition">AI Skills</button>
+                <button onclick="switchTab('assets')" id="tab-assets" class="tab-btn flex-1 py-3 border-b-2 transition">Generated Assets</button>
+            </div>
+
+            <!-- PANEL 1: AI Skills -->
+            <div id="panel-skills" class="flex-1 overflow-y-auto p-3 space-y-5 custom-scrollbar">
+                
+                <!-- Category A: Planning -->
+                <div>
+                    <div class="flex items-center justify-between mb-2 px-1">
+                        <div class="text-[10px] font-bold text-gray-500 uppercase tracking-wider">A. Planning</div>
+                        <i class="fa-solid fa-chevron-down text-[10px] text-gray-600"></i>
+                    </div>
+                    <div class="space-y-1">
+                        <div class="bg-gray-800/40 hover:bg-gray-700 border border-gray-700/50 hover:border-indigo-500/50 p-2.5 rounded cursor-grab flex items-center group transition select-none active:cursor-grabbing">
+                            <div class="w-7 h-7 rounded bg-purple-500/10 text-purple-400 flex items-center justify-center mr-3 group-hover:bg-purple-500 group-hover:text-white transition">
+                                <i class="fa-solid fa-sitemap text-xs"></i>
+                            </div>
+                            <div>
+                                <div class="text-xs text-gray-200 font-medium">Storyboard.gen</div>
+                                <div class="text-[10px] text-gray-500">Generate Plot & Acts</div>
+                            </div>
+                        </div>
+                        <div class="bg-gray-800/40 hover:bg-gray-700 border border-gray-700/50 hover:border-indigo-500/50 p-2.5 rounded cursor-grab flex items-center group transition select-none active:cursor-grabbing">
+                            <div class="w-7 h-7 rounded bg-purple-500/10 text-purple-400 flex items-center justify-center mr-3 group-hover:bg-purple-500 group-hover:text-white transition">
+                                <i class="fa-solid fa-list-check text-xs"></i>
+                            </div>
+                            <div>
+                                <div class="text-xs text-gray-200 font-medium">Shots.plan</div>
+                                <div class="text-[10px] text-gray-500">Detailed Shot List</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Category B: Generation -->
+                <div>
+                    <div class="flex items-center justify-between mb-2 px-1">
+                        <div class="text-[10px] font-bold text-gray-500 uppercase tracking-wider">B. Generation</div>
+                        <i class="fa-solid fa-chevron-down text-[10px] text-gray-600"></i>
+                    </div>
+                    <div class="space-y-1">
+                        <div class="bg-gray-800/40 hover:bg-gray-700 border border-gray-700/50 hover:border-indigo-500/50 p-2.5 rounded cursor-grab flex items-center group transition select-none active:cursor-grabbing" ondblclick="openGenLab()">
+                            <div class="w-7 h-7 rounded bg-blue-500/10 text-blue-400 flex items-center justify-center mr-3 group-hover:bg-blue-500 group-hover:text-white transition">
+                                <i class="fa-solid fa-wand-magic-sparkles text-xs"></i>
+                            </div>
+                            <div>
+                                <div class="text-xs text-gray-200 font-medium">Video.i2v</div>
+                                <div class="text-[10px] text-gray-500">Image to Video (Ref)</div>
+                            </div>
+                            <i class="fa-solid fa-grip-vertical ml-auto text-gray-700 opacity-0 group-hover:opacity-100"></i>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- NEW: Category C: Advanced Control (ComfyUI) -->
+                <div>
+                    <div class="flex items-center justify-between mb-2 px-1 pt-2 border-t border-gray-800/50">
+                        <div class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">C. Advanced (Canvas)</div>
+                        <i class="fa-solid fa-chevron-down text-[10px] text-gray-600"></i>
+                    </div>
+                    <div class="space-y-1">
+                        <!-- Custom Workflow Node -->
+                        <div class="bg-gray-900/40 hover:bg-gray-800 border border-dashed border-gray-700 hover:border-orange-500/50 p-2.5 rounded cursor-pointer flex items-center group transition select-none active:scale-[0.98]" ondblclick="openSubCanvas()">
+                            <div class="w-7 h-7 rounded bg-orange-500/10 text-orange-400 flex items-center justify-center mr-3 group-hover:bg-orange-500 group-hover:text-white transition">
+                                <i class="fa-solid fa-diagram-project text-xs"></i>
+                            </div>
+                            <div>
+                                <div class="text-xs text-gray-200 font-medium">Custom.Workflow</div>
+                                <div class="text-[10px] text-gray-500">Double-click to Edit</div>
+                            </div>
+                            <i class="fa-solid fa-up-right-from-square ml-auto text-gray-700 opacity-0 group-hover:opacity-100"></i>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- PANEL 2: Generated Assets -->
+            <div id="panel-assets" class="flex-1 flex flex-col hidden h-full">
+                <div class="p-3 border-b border-studio-border bg-gray-900/30">
+                     <div class="text-[10px] text-gray-500 uppercase font-bold tracking-wider mb-2">Library Status</div>
+                     <div class="flex items-center space-x-2 text-xs text-gray-400">
+                        <div class="w-2 h-2 bg-green-500 rounded-full"></div>
+                        <span>Storing Generations</span>
+                     </div>
+                </div>
+
+                <div class="flex-1 overflow-y-auto p-2" id="assets-grid">
+                    <div class="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2 px-1">Output Bin</div>
+                    <div class="grid grid-cols-2 gap-2" id="assets-container">
+                        <div class="aspect-video bg-black rounded border border-gray-700 overflow-hidden relative cursor-pointer asset-preview group draggable-asset">
+                            <img src="https://images.unsplash.com/photo-1515630278258-407f66498911?w=200&q=80" class="w-full h-full object-cover asset-thumb transition-opacity duration-200">
+                            <div class="absolute inset-0 h-full w-[1000%] bg-cover opacity-0 asset-filmstrip pointer-events-none" style="background-image: url('https://images.unsplash.com/photo-1515630278258-407f66498911?w=2000&q=80');"></div>
+                            <div class="absolute bottom-1 right-1 bg-black/60 px-1 rounded text-[9px] text-white">00:04</div>
+                            <div class="absolute top-1 left-1 bg-indigo-600 px-1 rounded text-[8px] text-white">GEN</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </aside>
+
+        <!-- CENTER: Node Canvas & Timeline -->
+        <section class="flex-1 flex flex-col min-w-0 bg-studio-bg relative">
+            
+            <!-- UPPER SPLIT: Node Canvas -->
+            <div class="flex-1 relative overflow-hidden group transition-colors duration-500 node-grid-orch" id="canvas-container">
+                
+                <!-- Toolbar -->
+                <div class="absolute top-4 left-4 flex space-x-2 z-10" id="canvas-toolbar">
+                     <div class="bg-studio-panel/90 backdrop-blur border border-studio-border p-1 rounded-lg flex space-x-1 shadow-xl">
+                        <button class="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white hover:bg-gray-700 rounded"><i class="fa-solid fa-arrow-pointer"></i></button>
+                        <button class="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white hover:bg-gray-700 rounded" onclick="resetCanvas()"><i class="fa-solid fa-trash"></i></button>
+                    </div>
+                </div>
+
+                <!-- Watermark -->
+                <div class="absolute inset-0 flex items-center justify-center pointer-events-none opacity-20 transition-opacity duration-300" id="canvas-empty">
+                    <div class="text-center">
+                        <i class="fa-solid fa-network-wired text-6xl text-gray-600 mb-4"></i>
+                        <h2 class="text-2xl font-bold text-gray-500">Flow Editor</h2>
+                        <p class="text-sm text-gray-600 mt-2">Double-click "Custom.Workflow" to open Blank Canvas</p>
+                    </div>
+                </div>
+
+                <!-- SVG Layer -->
+                <svg id="svg-layer" class="absolute inset-0 w-full h-full pointer-events-none z-0"></svg>
+                
+                <!-- Orchestrator Nodes Layer -->
+                <div id="node-layer" class="absolute inset-0 w-full h-full z-10 p-10 origin-top-left transition-transform"></div>
+
+                <!-- Preview Window (UPDATED: Centered & Larger) -->
+                <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-2/3 bg-black border border-studio-border rounded-lg shadow-2xl z-20 overflow-hidden flex flex-col">
+                    <div class="h-7 bg-studio-panel flex items-center justify-between px-3 text-xs text-gray-400 border-b border-studio-border select-none">
+                        <span>Preview</span>
+                        <i class="fa-solid fa-expand hover:text-white cursor-pointer"></i>
+                    </div>
+                    <div class="aspect-video bg-gray-900 relative flex items-center justify-center text-gray-600">
+                        <i class="fa-solid fa-eye-slash text-2xl"></i>
+                    </div>
+                </div>
+            </div>
+
+            <!-- LOWER SPLIT: Timeline (Full Featured) -->
+            <div class="h-80 bg-studio-panel border-t border-studio-border flex flex-col shrink-0 z-20 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.3)]">
+                
+                <!-- Timeline Toolbar -->
+                <div class="h-10 border-b border-studio-border flex items-center px-4 justify-between bg-gray-900/80">
+                    <!-- Left: Tools -->
+                    <div class="flex items-center space-x-2">
+                        <!-- Undo/Redo -->
+                        <div class="flex bg-gray-800 rounded p-0.5 border border-gray-700 mr-2">
+                             <button class="w-7 h-7 flex items-center justify-center text-gray-300 hover:bg-gray-700 hover:text-white rounded transition" data-tooltip="Undo"><i class="fa-solid fa-rotate-left text-xs"></i></button>
+                             <button class="w-7 h-7 flex items-center justify-center text-gray-300 hover:bg-gray-700 hover:text-white rounded transition" data-tooltip="Redo"><i class="fa-solid fa-rotate-right text-xs"></i></button>
+                        </div>
+                        
+                        <div class="w-px h-5 bg-gray-700 mx-1"></div>
+
+                        <!-- Edit Tools -->
+                        <button class="w-7 h-7 flex items-center justify-center text-gray-300 hover:bg-gray-700 hover:text-white rounded transition" data-tooltip="Razor (C)"><i class="fa-solid fa-scissors text-xs"></i></button>
+                        <button class="w-7 h-7 flex items-center justify-center text-gray-300 hover:bg-gray-700 hover:text-white rounded transition" data-tooltip="Delete (Del)"><i class="fa-solid fa-trash text-xs"></i></button>
+                        <button class="w-7 h-7 flex items-center justify-center text-gray-300 hover:bg-gray-700 hover:text-white rounded transition" data-tooltip="Link/Unlink"><i class="fa-solid fa-link text-xs"></i></button>
+                        <button class="w-7 h-7 flex items-center justify-center text-gray-300 hover:bg-gray-700 hover:text-white rounded transition" data-tooltip="Merge Group"><i class="fa-solid fa-object-group text-xs"></i></button>
+                        
+                        <div class="w-px h-5 bg-gray-700 mx-1"></div>
+                        
+                        <button class="w-7 h-7 flex items-center justify-center text-indigo-400 bg-gray-800 border border-gray-600 rounded transition" data-tooltip="Snapping On"><i class="fa-solid fa-magnet text-xs"></i></button>
+                    </div>
+
+                    <!-- Center: Timecode -->
+                    <div class="font-mono text-indigo-400 text-sm tracking-widest bg-black/50 px-3 py-1 rounded border border-gray-800 cursor-pointer hover:border-indigo-500 transition" id="timecode">
+                        00:00:00:00
+                    </div>
+
+                    <!-- Right: Zoom -->
+                    <div class="flex items-center space-x-2 w-48">
+                        <button class="text-gray-500 hover:text-white"><i class="fa-solid fa-minus text-xs"></i></button>
+                        <input type="range" class="flex-1 h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-indigo-500 hover:accent-indigo-400" min="1" max="100" value="50">
+                        <button class="text-gray-500 hover:text-white"><i class="fa-solid fa-plus text-xs"></i></button>
+                    </div>
+                </div>
+
+                <!-- Timeline Tracks Area -->
+                <div class="flex-1 overflow-x-auto overflow-y-auto relative bg-studio-bg" id="timeline-container">
+                    
+                    <!-- Ruler -->
+                    <div class="h-8 bg-studio-panel border-b border-gray-700 sticky top-0 z-10 flex items-end select-none min-w-[1200px] cursor-pointer" id="timeline-ruler-container">
+                        <div class="absolute inset-0 flex" id="timeline-ruler"></div>
+                    </div>
+                    
+                    <!-- Playhead -->
+                    <div class="absolute top-0 bottom-0 z-30 pointer-events-none" id="playhead" style="left: 40px;">
+                        <div class="absolute -top-1 -left-[6px] playhead-triangle drop-shadow-md"></div>
+                        <div class="w-[1px] h-full bg-red-500 shadow-[0_0_4px_rgba(239,68,68,0.5)]"></div>
+                    </div>
+
+                    <!-- Track Headers + Content Wrapper -->
+                    <div class="min-w-[1200px]">
+                        
+                        <!-- Video Track 1 -->
+                        <div class="flex h-24 bg-gray-900/50 border-b border-gray-800 relative group/track mt-2">
+                            <!-- Header -->
+                            <div class="w-24 bg-studio-panel border-r border-studio-border sticky left-0 z-20 flex flex-col justify-center px-2 shadow-lg z-20">
+                                <div class="flex justify-between items-center mb-1">
+                                    <span class="text-xs font-bold text-gray-300">V1</span>
+                                    <div class="w-2 h-2 rounded-full bg-indigo-500"></div>
+                                </div>
+                                <div class="flex space-x-3 text-xxs text-gray-500">
+                                    <i class="fa-solid fa-eye hover:text-white cursor-pointer transition"></i>
+                                    <i class="fa-solid fa-lock hover:text-white cursor-pointer transition"></i>
+                                </div>
+                            </div>
+                            <!-- Lane -->
+                            <div class="flex-1 relative bg-[url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAIklEQVQIW2NkQAKrVq36zwjjgzhhYWGMYAEYB8RmROaABADeOQ8CXl/xfgAAAABJRU5ErkJggg==')] opacity-80" id="track-v1"></div>
+                        </div>
+
+                        <!-- Audio Track 1 -->
+                        <div class="flex h-16 bg-gray-900/50 border-b border-gray-800 relative group/track">
+                            <div class="w-24 bg-studio-panel border-r border-studio-border sticky left-0 z-20 flex flex-col justify-center px-2 shadow-lg z-20">
+                                <span class="text-xs font-bold text-gray-300 mb-1">A1</span>
+                                <div class="flex space-x-3 text-xxs text-gray-500">
+                                    <i class="fa-solid fa-volume-high hover:text-white cursor-pointer transition"></i>
+                                    <i class="fa-solid fa-lock hover:text-white cursor-pointer transition"></i>
+                                </div>
+                            </div>
+                            <div class="flex-1 relative" id="track-a1"></div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </section>
+
+        <!-- RIGHT: Agent Chat -->
+        <aside class="w-80 bg-studio-panel border-l border-studio-border flex flex-col shrink-0 z-30 shadow-2xl">
+            <div class="h-12 border-b border-studio-border flex items-center px-4 bg-gray-900 justify-between">
+                <span class="font-bold text-sm text-gray-200">Orchestrator Agent</span>
+            </div>
+            <div class="flex-1 overflow-y-auto p-4 space-y-4" id="chat-stream">
+                <!-- Welcome -->
+                <div class="flex items-start">
+                    <div class="w-8 h-8 rounded-full bg-indigo-600 flex items-center justify-center shrink-0 border border-indigo-400">
+                        <i class="fa-solid fa-robot text-sm text-white"></i>
+                    </div>
+                    <div class="ml-3">
+                        <div class="bg-gray-800 border border-gray-700 rounded-lg rounded-tl-none p-3 text-sm text-gray-300 shadow-sm leading-relaxed">
+                            Welcome. Double-click <b>Custom.Workflow</b> to access the Blank Node Canvas.
+                            <br><br>
+                            <button onclick="simulateScenario()" class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded border border-gray-600 transition w-full">
+                                <i class="fa-solid fa-play mr-2"></i> Demo: Add Custom Node
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- === SUB-WORKFLOW EDITOR (FULL SCREEN MODAL) === -->
+    <div id="sub-workflow-modal" class="fixed inset-0 z-50 bg-[#121212] hidden flex flex-col">
+        <!-- Header -->
+        <div class="h-12 border-b border-[#333] flex items-center justify-between px-4 bg-[#1C1C1C] shrink-0">
+            <div class="flex items-center space-x-3">
+                <button onclick="closeSubCanvas()" class="text-gray-400 hover:text-white px-2 py-1 hover:bg-[#333] rounded transition">
+                    <i class="fa-solid fa-arrow-left"></i>
+                </button>
+                <span class="text-sm font-bold text-gray-200">Sub-Workflow Editor: <span class="text-orange-500">Custom.Workflow #01</span></span>
+            </div>
+            <div class="flex space-x-2">
+                <button class="px-3 py-1 bg-green-700 hover:bg-green-600 text-white text-xs rounded font-medium">Save Workflow</button>
+            </div>
+        </div>
+
+        <div class="flex-1 flex overflow-hidden">
+            <!-- Palette Sidebar -->
+            <div class="w-56 bg-[#1C1C1C] border-r border-[#333] flex flex-col">
+                <div class="p-2 border-b border-[#333]">
+                    <input type="text" placeholder="Search Nodes..." class="w-full bg-[#111] border border-[#333] rounded px-2 py-1 text-xs text-white focus:border-orange-500 outline-none">
+                </div>
+                <div class="flex-1 overflow-y-auto p-2 space-y-4">
+                    
+                    <!-- Group: IO -->
+                    <div>
+                        <div class="text-[10px] font-bold text-gray-500 uppercase mb-1">I/O</div>
+                        <div class="space-y-1">
+                            <div class="bg-[#2A2A2A] hover:bg-[#333] p-1.5 rounded text-[10px] text-gray-300 cursor-grab border border-transparent hover:border-orange-500/50" draggable="true" ondragstart="drag(event, 'Load Checkpoint')">Load Checkpoint</div>
+                            <div class="bg-[#2A2A2A] hover:bg-[#333] p-1.5 rounded text-[10px] text-gray-300 cursor-grab border border-transparent hover:border-orange-500/50" draggable="true" ondragstart="drag(event, 'Load Image')">Load Image</div>
+                            <div class="bg-[#2A2A2A] hover:bg-[#333] p-1.5 rounded text-[10px] text-gray-300 cursor-grab border border-transparent hover:border-orange-500/50" draggable="true" ondragstart="drag(event, 'Save Image')">Save Image</div>
+                        </div>
+                    </div>
+
+                    <!-- Group: Sampling -->
+                    <div>
+                        <div class="text-[10px] font-bold text-gray-500 uppercase mb-1">Sampling</div>
+                        <div class="space-y-1">
+                            <div class="bg-[#2A2A2A] hover:bg-[#333] p-1.5 rounded text-[10px] text-gray-300 cursor-grab border border-transparent hover:border-orange-500/50" draggable="true" ondragstart="drag(event, 'KSampler')">KSampler</div>
+                            <div class="bg-[#2A2A2A] hover:bg-[#333] p-1.5 rounded text-[10px] text-gray-300 cursor-grab border border-transparent hover:border-orange-500/50" draggable="true" ondragstart="drag(event, 'KSampler (Advanced)')">KSampler (Adv)</div>
+                        </div>
+                    </div>
+
+                    <!-- Group: Latent -->
+                    <div>
+                        <div class="text-[10px] font-bold text-gray-500 uppercase mb-1">Latent</div>
+                        <div class="space-y-1">
+                            <div class="bg-[#2A2A2A] hover:bg-[#333] p-1.5 rounded text-[10px] text-gray-300 cursor-grab border border-transparent hover:border-orange-500/50" draggable="true" ondragstart="drag(event, 'Empty Latent Image')">Empty Latent Image</div>
+                            <div class="bg-[#2A2A2A] hover:bg-[#333] p-1.5 rounded text-[10px] text-gray-300 cursor-grab border border-transparent hover:border-orange-500/50" draggable="true" ondragstart="drag(event, 'VAE Decode')">VAE Decode</div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- Blank Canvas -->
+            <div class="flex-1 relative node-grid-comfy bg-[#121212] overflow-hidden" id="sub-canvas-area" ondrop="drop(event)" ondragover="allowDrop(event)">
+                <svg id="sub-svg-layer" class="absolute inset-0 w-full h-full pointer-events-none z-0"></svg>
+                <!-- Nodes container -->
+                <div id="sub-node-container" class="absolute inset-0 z-10 w-full h-full transform origin-top-left"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- === GENERATION LAB MODAL === -->
+    <div id="gen-lab-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm hidden opacity-0 transition-opacity duration-300">
+        <div class="bg-studio-panel border border-studio-border rounded-xl shadow-2xl w-[700px] flex flex-col overflow-hidden transform scale-95 transition-transform duration-200" id="gen-lab-content">
+            <!-- Header -->
+            <div class="h-12 border-b border-studio-border flex items-center justify-between px-5 bg-gray-900/50">
+                <div class="flex items-center space-x-2">
+                    <i class="fa-solid fa-wand-magic-sparkles text-orange-500"></i>
+                    <span class="font-bold text-gray-200">Generation Lab</span>
+                </div>
+                <button onclick="closeGenLab()" class="text-gray-500 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <!-- Body -->
+            <div class="p-6 space-y-6 bg-gray-900/30">
+                <div>
+                    <div class="flex items-center justify-center space-x-4">
+                        <div class="flex-1 flex flex-col space-y-2">
+                            <label class="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Character</label>
+                            <div class="aspect-[4/3] upload-dashed rounded-lg cursor-pointer flex flex-col items-center justify-center text-gray-500 hover:text-orange-500 transition group relative overflow-hidden bg-black/20">
+                                <i class="fa-regular fa-user text-3xl mb-3 group-hover:scale-110 transition-transform"></i>
+                                <button class="bg-gray-800 hover:bg-gray-700 text-gray-300 text-[10px] px-3 py-1 rounded border border-gray-700">Import</button>
+                            </div>
+                        </div>
+                        <div class="flex flex-col justify-center items-center pt-5">
+                            <div class="w-10 h-10 rounded-full bg-gray-800 border border-gray-700 flex items-center justify-center text-gray-400 shadow-lg">
+                                <i class="fa-solid fa-plus text-xl"></i>
+                            </div>
+                        </div>
+                        <div class="flex-1 flex flex-col space-y-2">
+                             <label class="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Scene</label>
+                            <div class="aspect-[4/3] upload-dashed rounded-lg cursor-pointer flex flex-col items-center justify-center text-gray-500 hover:text-orange-500 transition group relative overflow-hidden bg-black/20">
+                                <i class="fa-regular fa-image text-3xl mb-3 group-hover:scale-110 transition-transform"></i>
+                                <button class="bg-gray-800 hover:bg-gray-700 text-gray-300 text-[10px] px-3 py-1 rounded border border-gray-700">Import</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2 block">Text Prompt</label>
+                    <textarea class="w-full h-24 bg-black/50 border border-gray-700 rounded-lg p-3 text-sm text-gray-200 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 outline-none resize-none font-sans leading-relaxed" placeholder="Describe the action and fusion details..."></textarea>
+                </div>
+            </div>
+            <!-- Footer -->
+            <div class="p-0">
+                <button onclick="runGeneration()" class="w-full bg-orange-600 hover:bg-orange-500 text-white font-bold text-base py-4 shadow-inner flex items-center justify-center transition-colors">
+                    <i class="fa-solid fa-bolt mr-2"></i> GENERATE
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- STANDARD NODE TEMPLATE -->
+    <template id="tmpl-node">
+        <div class="absolute w-56 node-box bg-gray-800/90 border border-gray-600 rounded-lg flex flex-col overflow-hidden shadow-xl z-10" style="left:0; top:0;">
+            <div class="h-8 bg-gradient-to-r from-gray-700 to-gray-800 px-3 flex items-center justify-between border-b border-gray-600 cursor-grab handle">
+                <div class="flex items-center space-x-2">
+                    <i class="icon fa-solid fa-cube text-xs text-gray-400"></i>
+                    <span class="text-xs font-bold text-gray-200 title truncate">Node</span>
+                </div>
+                <!-- Double click trigger overlay -->
+                <div class="absolute inset-0 z-20 cursor-pointer" ondblclick="openGenLab()"></div> 
+            </div>
+            <div class="p-3 bg-gray-900/50">
+                <p class="text-[10px] text-gray-400 mb-2 desc line-clamp-2">Node Description...</p>
+                <div class="flex justify-between items-center border-t border-gray-700/50 pt-2">
+                    <span class="text-[9px] bg-gray-700 px-1 rounded text-gray-300 type-tag">TYPE</span>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- CUSTOM WORKFLOW NODE TEMPLATE (For Main Canvas) -->
+    <template id="tmpl-custom-node">
+        <div class="absolute w-56 node-box bg-gray-900 border border-orange-500/50 rounded-lg flex flex-col overflow-hidden shadow-xl z-10" style="left:0; top:0;">
+            <div class="h-8 bg-gradient-to-r from-gray-800 to-black px-3 flex items-center justify-between border-b border-orange-900 cursor-grab handle">
+                <div class="flex items-center space-x-2">
+                    <i class="fa-solid fa-diagram-project text-xs text-orange-500"></i>
+                    <span class="text-xs font-bold text-orange-100 title truncate">Custom Flow</span>
+                </div>
+                <!-- Double click trigger for Sub-Canvas -->
+                <div class="absolute inset-0 z-20 cursor-pointer" ondblclick="openSubCanvas()"></div> 
+            </div>
+            <div class="p-3 bg-black/60">
+                <p class="text-[10px] text-gray-400 mb-2">Double-click to edit nodes.</p>
+                <div class="flex justify-between items-center border-t border-gray-800 pt-2">
+                    <span class="text-[9px] bg-orange-900/30 px-1 rounded text-orange-300 border border-orange-800">COMFY</span>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- COMFY NODE TEMPLATE (For Sub-Canvas) -->
+    <template id="tmpl-comfy-node">
+        <div class="absolute w-40 comfy-node text-gray-300 flex flex-col z-10" style="left:0; top:0;">
+             <div class="h-5 bg-[#353535] px-2 flex items-center justify-between border-b border-black cursor-grab handle rounded-t">
+                <span class="text-[10px] font-bold title text-gray-200">Node</span>
+                <div class="w-1.5 h-1.5 rounded-full bg-green-500"></div>
+            </div>
+            <div class="p-2 space-y-3 relative">
+                <!-- Inputs -->
+                <div class="space-y-2">
+                     <div class="flex items-center space-x-1"><div class="comfy-port"></div><span class="text-[8px] text-gray-400">In</span></div>
+                </div>
+                <!-- Outputs -->
+                 <div class="flex justify-end">
+                     <div class="flex items-center space-x-1"><span class="text-[8px] text-gray-400">Out</span><div class="comfy-port bg-orange-400"></div></div>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <script>
+        // --- TABS ---
+        function switchTab(tabName) {
+            const skillsTab = document.getElementById('tab-skills');
+            const assetsTab = document.getElementById('tab-assets');
+            const skillsPanel = document.getElementById('panel-skills');
+            const assetsPanel = document.getElementById('panel-assets');
+
+            if (tabName === 'skills') {
+                skillsTab.classList.add('active');
+                assetsTab.classList.remove('active');
+                skillsPanel.classList.remove('hidden');
+                assetsPanel.classList.add('hidden');
+            } else {
+                assetsTab.classList.add('active');
+                skillsTab.classList.remove('active');
+                assetsPanel.classList.remove('hidden');
+                skillsPanel.classList.add('hidden');
+            }
+        }
+
+        // --- SUB-WORKFLOW CANVAS LOGIC ---
+        const subModal = document.getElementById('sub-workflow-modal');
+        
+        window.openSubCanvas = function() {
+            subModal.classList.remove('hidden');
+        }
+
+        window.closeSubCanvas = function() {
+            subModal.classList.add('hidden');
+        }
+
+        // Drag and Drop Logic
+        function allowDrop(ev) {
+            ev.preventDefault();
+        }
+
+        function drag(ev, type) {
+            ev.dataTransfer.setData("type", type);
+        }
+
+        function drop(ev) {
+            ev.preventDefault();
+            const type = ev.dataTransfer.getData("type");
+            const container = document.getElementById('sub-node-container');
+            const rect = container.getBoundingClientRect();
+            
+            const x = ev.clientX - rect.left;
+            const y = ev.clientY - rect.top;
+
+            const tmpl = document.getElementById('tmpl-comfy-node');
+            const clone = tmpl.content.cloneNode(true);
+            const el = clone.querySelector('.comfy-node');
+            
+            el.style.left = x + 'px';
+            el.style.top = y + 'px';
+            el.querySelector('.title').textContent = type;
+            
+            container.appendChild(el);
+        }
+
+        // --- GEN LAB LOGIC ---
+        const genLabModal = document.getElementById('gen-lab-modal');
+        const genLabContent = document.getElementById('gen-lab-content');
+
+        window.openGenLab = function() {
+            genLabModal.classList.remove('hidden');
+            setTimeout(() => {
+                genLabModal.classList.remove('opacity-0');
+                genLabContent.classList.remove('scale-95');
+                genLabContent.classList.add('scale-100');
+            }, 10);
+        }
+
+        window.closeGenLab = function() {
+            genLabModal.classList.add('opacity-0');
+            genLabContent.classList.remove('scale-100');
+            genLabContent.classList.add('scale-95');
+            setTimeout(() => {
+                genLabModal.classList.add('hidden');
+            }, 200);
+        }
+
+        window.runGeneration = function() {
+            closeGenLab();
+            // ... Toast Logic ...
+            const toast = document.createElement('div');
+            toast.className = "fixed bottom-20 right-10 bg-gray-800 text-white px-4 py-3 rounded shadow-lg border border-gray-700 flex items-center z-50 animate-bounce";
+            toast.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin text-orange-500 mr-3"></i> Generating...`;
+            document.body.appendChild(toast);
+            setTimeout(() => {
+                toast.remove();
+                switchTab('assets');
+            }, 1500);
+        }
+
+        // --- MAIN CANVAS LOGIC ---
+        const nodeLayer = document.getElementById('node-layer');
+        const canvasEmpty = document.getElementById('canvas-empty');
+
+        function resetCanvas() {
+            nodeLayer.innerHTML = '';
+            canvasEmpty.style.display = 'flex';
+        }
+
+        function simulateScenario() {
+            resetCanvas();
+            canvasEmpty.style.display = 'none';
+            
+            // Add Custom Workflow Node
+            const tmpl = document.getElementById('tmpl-custom-node');
+            const clone = tmpl.content.cloneNode(true);
+            const el = clone.querySelector('.node-box');
+            el.style.left = "150px";
+            el.style.top = "150px";
+            nodeLayer.appendChild(el);
+        }
+        
+        // --- TIMELINE ---
+        const timelineRulerContainer = document.getElementById('timeline-ruler-container');
+        const playhead = document.getElementById('playhead');
+        const timecodeEl = document.getElementById('timecode');
+        const timelineContainer = document.getElementById('timeline-container');
+        let isDraggingPlayhead = false;
+
+        window.onload = function() {
+            const r = document.getElementById('timeline-ruler');
+            let h = '';
+            for(let i=0;i<30;i++) {
+                h += `<div class="flex-shrink-0 w-40 h-full border-l border-gray-700 relative group pl-1 ruler-segment"><span class="text-[10px] text-gray-500 select-none">00:00:${i<10?'0'+i:i}</span><div class="absolute bottom-0 left-0 w-full h-1.5 flex justify-between px-1"><div class="w-px h-full bg-gray-600"></div></div></div>`;
+            }
+            r.innerHTML = h;
+            setupTimelineInteraction();
+        }
+
+        function setupTimelineInteraction() {
+            timelineRulerContainer.addEventListener('mousedown', (e) => { isDraggingPlayhead = true; movePlayhead(e); });
+            document.addEventListener('mousemove', (e) => { if (isDraggingPlayhead) movePlayhead(e); });
+            document.addEventListener('mouseup', () => { isDraggingPlayhead = false; });
+        }
+
+        function movePlayhead(e) {
+            const rect = timelineContainer.getBoundingClientRect();
+            let x = e.clientX - rect.left + timelineContainer.scrollLeft;
+            x = Math.max(0, x);
+            playhead.style.left = `${x}px`;
+            const totalSeconds = Math.floor(x / 40);
+            const frames = Math.floor(((x % 40) / 40) * 24);
+            timecodeEl.textContent = `00:00:${totalSeconds<10?'0'+totalSeconds:totalSeconds}:${frames<10?'0'+frames:frames}`;
+        }
+    </script>
+</body>
+</html>
